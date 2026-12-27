@@ -5,8 +5,8 @@ const cleanLog = s => SHOW_POWERS ? s : s.replace(/, and earned a power$/, "");
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
 const pid = store.get("pid") || (() => { const p = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""); store.set("pid", p); return p; })();
 
-let ws, code = "", S = null, D = null, rackOrder = [], ends = 0, sent = false, retry = 0, wantOpen = false, cell = innerWidth < 520 ? 44 : 42, centred = false;
-// S: last state from the server. D: local draft: {board, tray, hist, cur, sel, selBoard, multi, bad}
+let ws, code = "", S = null, D = null, rackRows = [], ends = 0, sent = false, retry = 0, wantOpen = false, cell = innerWidth < 520 ? 44 : 42, centred = false;
+// S: last state from the server. D: local draft: {board, blue, rows, hist, cur, sel, selBoard, multi, bad}
 
 /* ---------- connection ---------- */
 function connect() {
@@ -20,28 +20,43 @@ const send = m => { if (ws?.readyState === 1) ws.send(JSON.stringify({ ...m, v: 
 setInterval(() => { if (ws?.readyState === 1) ws.send("ping"); }, 25000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && wantOpen && ws.readyState > 1) connect(); });
 
-function orderRack(rack) {
+function packRows(tiles) {
+  const per = innerWidth < 520 ? 7 : 10, out = [];
+  for (let i = 0; i < tiles.length; i += per) out.push(tiles.slice(i, i + per));
+  return out;
+}
+function buildRows(rack) {
   const byId = new Map(rack.map(t => [t.id, t]));
-  const kept = rackOrder.filter(id => byId.has(id));
-  const seen = new Set(kept);
-  for (const t of rack) if (!seen.has(t.id)) kept.push(t.id);
-  rackOrder = kept;
-  return kept.map(id => byId.get(id));
+  const rows = rackRows.map(r => r.map(id => byId.get(id)).filter(Boolean)).filter(r => r.length);
+  const seen = new Set(rows.flat().map(t => t.id));
+  const extra = rack.filter(t => !seen.has(t.id));
+  if (!rows.length) {
+    const packed = packRows(extra);
+    rackRows = packed.map(r => r.map(t => t.id));
+    return packed;
+  }
+  const per = innerWidth < 520 ? 7 : 10;
+  for (const t of extra) {
+    const last = rows[rows.length - 1];
+    if (last.length < per) last.push(t); else rows.push([t]);
+  }
+  rackRows = rows.map(r => r.map(t => t.id));
+  return rows;
 }
 function onState(m) {
   const old = S; S = m; ends = Date.now() + (m.left || 0);
   show(m.board ? "game" : "lobby");
-  if (!m.board) { D = null; rackOrder = []; centred = false; delete $("sheet").dataset.results; $("sheet").close(); return lobby(); }
+  if (!m.board) { D = null; rackRows = []; centred = false; delete $("sheet").dataset.results; $("sheet").close(); return lobby(); }
   const restarted = !old?.board || (!m.over && !!old?.over);
   if (restarted) {
-    rackOrder = []; centred = false;
+    rackRows = []; centred = false;
     if ($("sheet").open && $("sheet").dataset.results) { delete $("sheet").dataset.results; $("sheet").close(); }
   }
   const fresh = restarted || old.v !== m.v || !D;
   if (fresh) {
     cancelDrag();
     sent = false; if ($("sheet").open && !$("sheet").dataset.keep) $("sheet").close();
-    D = { board: { ...m.board }, tray: orderRack(m.rack), hist: [], cur: null, sel: null, selBoard: new Set(), multi: false, bad: [] };
+    D = { board: { ...m.board }, blue: [], rows: buildRows(m.rack), hist: [], cur: null, sel: null, selBoard: new Set(), bad: [] };
     const mine = myTurn(), was = old?.board && !old.over && old.turn === old.you;
     if (mine && !was) { toast("Your turn"); navigator.vibrate?.(80); }
     else if (old?.board && m.log[0] && m.log[0] !== old.log[0]) toast(cleanLog(m.log[0]));
@@ -101,31 +116,40 @@ $("share").onclick = async () => {
   try { if (navigator.share) await navigator.share({ title: "Pile On", text: "Join my table: " + code, url }); else { await navigator.clipboard.writeText(url); toast("Link copied"); } }
   catch (e) { if (e.name !== "AbortError") toast("Share this code: " + code); }
 };
-const RULES = `<ul><li>Play tiles from your hand onto the shared pile on your turn. Every row and column must read as a word, and it must all join up.</li><li>Drag tiles inside your rack at any time (even while waiting) to arrange letters and form words. While waiting, you can also tap two tiles in your rack to swap them.</li><li>On your turn, drag tiles straight onto the table, or tap a tile then tap a square. You can also tap an empty square first to spell across or down quickly.</li><li>You can take the table apart on your turn. Drag any tile to move or swap it, or drag it to your tray to lift it. Tap a tile to nudge it, select a whole Word or +Multi cluster, or lift it.</li><li>Pinch with two fingers to zoom, and drag empty space to pan around the table.</li><li>After the first round you draw 1 at the start of each turn. Nothing to play? Draw 1 more and pass. Run out of time on an unfinished board and you draw 2.</li><li>Your hand has a limit of 5 more than you started with.</li>${SHOW_POWERS ? "<li>Play 4 or more tiles in one turn to earn a power.</li>" : ""}<li>The tile bag must be empty to win: if you clear your hand while tiles remain in the bag, you draw 1 and keep playing. First to clear their hand after the bag hits 0 wins (or fewest tiles if everyone gets stuck).</li></ul>`;
+const RULES = `<ul><li>Play tiles from your hand onto the shared pile on your turn. Every row and column must read as a word, and it must all join up.</li><li>Organize your rack into your own word rows at any time (even while waiting): drag tiles within or between rows, or drop onto "+ New row" to start a new word. While waiting, you can also tap tiles to swap or move them to another row.</li><li>On your turn, drag tiles straight onto the table, or tap a tile then tap a square. Tap an empty square first to spell quickly (or tap Place on a rack row to drop that whole word).</li><li>To move multiple letters on the table together: press, hold briefly, and drag across the letters to highlight them — then drag the highlighted group to any open space on the board (or nudge with ← ↑ ↓ →).</li><li>Pinch with two fingers to zoom, and drag empty space to pan around the table.</li><li>After the first round you draw 1 at the start of each turn. Nothing to play? Draw 1 more and pass. Run out of time on an unfinished board and you draw 2.</li><li>Your hand has a limit of 5 more than you started with.</li>${SHOW_POWERS ? "<li>Play 4 or more tiles in one turn to earn a power.</li>" : ""}<li>The tile bag must be empty to win: if you clear your hand while tiles remain in the bag, you draw 1 and keep playing. First to clear their hand after the bag hits 0 wins (or fewest tiles if everyone gets stuck).</li></ul>`;
 document.querySelector(".rules").innerHTML = RULES;
 
 /* ---------- drafting & touch ---------- */
 const TOUCH_OFFSET_Y = 58;
 const at = k => k.split(",").map(Number), own = t => S.rack.some(x => x.id === t.id);
-const played = () => Object.values(D.board).filter(own).length, lifted = () => D.tray.filter(t => !own(t)).length;
+const played = () => Object.values(D.board).filter(own).length, lifted = () => D.blue.length;
 const dirty = () => D.hist.length > 0;
 const canEditBoard = () => !!(D && myTurn());
 const canArrange = () => !!(D && S && S.you >= 0 && !S.over);
-function syncRackOrder() { if (D) rackOrder = D.tray.filter(own).map(t => t.id); }
-function save() { D.hist.push(JSON.stringify([D.board, D.tray, D.cur])); D.bad = []; }
-function clearPick() { if (!D) return; D.sel = null; D.selBoard.clear(); D.multi = false; D.cur = null; }
-function toTray(t) { own(t) ? D.tray.push(t) : D.tray.unshift(t); }
+function cleanRows() { D.rows = D.rows.filter(r => r.length); }
+function syncRackRows() { if (D) { cleanRows(); rackRows = D.rows.map(r => r.map(t => t.id)); } }
+function save() { D.hist.push(JSON.stringify([D.board, D.blue, D.rows, D.cur])); D.bad = []; }
+function clearPick() { if (!D) return; D.sel = null; D.selBoard.clear(); D.cur = null; }
+function toTray(t) {
+  if (!own(t)) { D.blue.unshift(t); return; }
+  if (!D.rows.length) D.rows.push([t]);
+  else D.rows[D.rows.length - 1].push(t);
+}
+function getTrayTile(sel) {
+  if (!sel) return null;
+  return sel.blue !== undefined ? D.blue[sel.blue] : D.rows[sel.ri]?.[sel.ti] || null;
+}
+function takeTrayTile(sel) {
+  if (!sel) return null;
+  if (sel.blue !== undefined) return D.blue.splice(sel.blue, 1)[0];
+  const t = D.rows[sel.ri].splice(sel.ti, 1)[0];
+  cleanRows(); return t;
+}
+const sameSel = (a, b) => !!(a && b && (a.blue !== undefined ? a.blue === b.blue : a.ri === b.ri && a.ti === b.ti));
 function guessDir([r, c], keep) {
   const has = (y, x) => !!D.board[y + "," + x], v = has(r - 1, c) || has(r + 1, c), h = has(r, c - 1) || has(r, c + 1);
   return v && !h ? "d" : h && !v ? "a" : keep;
 }
-function wordKeys(r, c, forcedDir) {
-  const d = forcedDir || guessDir([r, c], D.cur?.d || "a"), [y, x] = d === "a" ? [0, 1] : [1, 0], keys = [];
-  while (D.board[(r - y) + "," + (c - x)]) { r -= y; c -= x; }
-  for (let k; D.board[k = r + "," + c]; r += y, c += x) keys.push(k);
-  return { d, keys };
-}
-function wordLen(r, c, d) { return wordKeys(r, c, d).keys.length; }
 function canShiftGroup(keys, dr, dc) {
   if (!keys.size || (!dr && !dc)) return false;
   for (const k of keys) {
@@ -144,7 +168,6 @@ function shiftGroup(keys, dr, dc, keepSel = true) {
   const next = new Set();
   for (const [[r, c], t] of moved) { const nk = (r + dr) + "," + (c + dc); D.board[nk] = t; next.add(nk); }
   D.selBoard = keepSel ? next : new Set();
-  if (!keepSel) D.multi = false;
   navigator.vibrate?.(10); render();
   const first = [...next][0]; if (first) reveal(first);
   return true;
@@ -155,7 +178,8 @@ function liftGroup(keys) {
   const sorted = [...keys].sort((a, b) => { const [ar, ac] = at(a), [br, bc] = at(b); return ar - br || ac - bc; });
   const got = sorted.map(k => { const t = D.board[k]; delete D.board[k]; return t; });
   const blue = got.filter(t => !own(t)), mine = got.filter(own);
-  D.tray.unshift(...blue); D.tray.push(...mine);
+  D.blue.unshift(...blue);
+  if (mine.length) D.rows.push(mine);
   clearPick(); navigator.vibrate?.(12); render();
 }
 function groupOrigin(keys) {
@@ -166,46 +190,58 @@ function step(k, d, by = 1) {
   do { d === "a" ? c += by : r += by; } while (D.board[r + "," + c]);
   return r >= 0 && c >= 0 && r < SIZE && c < SIZE ? r + "," + c : null;
 }
-function placeAtCursor(i) {
-  if (!canEditBoard() || !D.cur || !D.tray[i]) return;
+function placeAtCursor(sel) {
+  if (!canEditBoard() || !D.cur || !getTrayTile(sel)) return;
   save();
-  const [t] = D.tray.splice(i, 1); D.board[D.cur.k] = t;
+  const t = takeTrayTile(sel); D.board[D.cur.k] = t;
   const n = step(D.cur.k, D.cur.d); D.cur = n && { k: n, d: D.cur.d };
-  D.sel = null; D.selBoard.clear(); D.multi = false;
+  D.sel = null; D.selBoard.clear();
   render(); if (D.cur) reveal(D.cur.k);
 }
-function tapTray(i) {
-  if (!canArrange() || i < 0 || i >= D.tray.length) return;
+function placeRowAtCursor(ri) {
+  if (!canEditBoard() || !D.cur || !D.rows[ri]?.length) return;
+  save();
+  const row = D.rows[ri];
+  while (row.length && D.cur) {
+    D.board[D.cur.k] = row.shift();
+    const n = step(D.cur.k, D.cur.d);
+    D.cur = n && { k: n, d: D.cur.d };
+  }
+  cleanRows(); D.sel = null; D.selBoard.clear();
+  navigator.vibrate?.(15); render(); if (D.cur) reveal(D.cur.k);
+}
+function tapTray(sel) {
+  if (!canArrange() || !getTrayTile(sel)) return;
   if (!canEditBoard()) {
-    if (D.sel === null) D.sel = i;
-    else if (D.sel === i) D.sel = null;
-    else { [D.tray[D.sel], D.tray[i]] = [D.tray[i], D.tray[D.sel]]; D.sel = null; syncRackOrder(); navigator.vibrate?.(10); }
+    if (sel.blue !== undefined) return;
+    if (!D.sel) D.sel = sel;
+    else if (sameSel(D.sel, sel)) D.sel = null;
+    else {
+      const a = D.sel;
+      [D.rows[a.ri][a.ti], D.rows[sel.ri][sel.ti]] = [D.rows[sel.ri][sel.ti], D.rows[a.ri][a.ti]];
+      D.sel = null; syncRackRows(); navigator.vibrate?.(10);
+    }
     return render();
   }
-  if (D.cur) return placeAtCursor(i);
+  if (D.cur) return placeAtCursor(sel);
   if (D.selBoard.size === 1) {
     const k = [...D.selBoard][0];
     save();
-    const old = D.board[k], [t] = D.tray.splice(i, 1);
-    D.board[k] = t; toTray(old); D.selBoard.clear(); D.multi = false;
+    const old = D.board[k], t = takeTrayTile(sel);
+    D.board[k] = t; toTray(old); D.selBoard.clear();
     navigator.vibrate?.(10); return render();
   }
-  D.selBoard.clear(); D.multi = false;
-  D.sel = D.sel === i ? null : i;
+  D.selBoard.clear();
+  D.sel = sameSel(D.sel, sel) ? null : sel;
   render();
 }
 function tapBoardTile(k) {
   if (!canEditBoard() || !D.board[k]) return;
-  if (D.sel !== null) {
+  if (D.sel) {
     save();
-    const old = D.board[k], [t] = D.tray.splice(D.sel, 1);
+    const old = D.board[k], t = takeTrayTile(D.sel);
     D.board[k] = t; toTray(old); D.sel = null;
     navigator.vibrate?.(10); return render();
-  }
-  if (D.multi) {
-    D.selBoard.has(k) ? D.selBoard.delete(k) : D.selBoard.add(k);
-    if (!D.selBoard.size) D.multi = false;
-    navigator.vibrate?.(8); return render();
   }
   if (D.selBoard.size === 1 && D.selBoard.has(k)) {
     save(); toTray(D.board[k]); delete D.board[k]; D.selBoard.clear();
@@ -223,9 +259,9 @@ function tapEmptyCell(r, c) {
   if (!canEditBoard() || r < 0 || c < 0 || r >= SIZE || c >= SIZE) return;
   const k = r + "," + c;
   if (D.board[k]) return tapBoardTile(k);
-  if (D.sel !== null) {
+  if (D.sel) {
     save();
-    const [t] = D.tray.splice(D.sel, 1); D.board[k] = t; D.sel = null;
+    D.board[k] = takeTrayTile(D.sel); D.sel = null;
     navigator.vibrate?.(10); return render();
   }
   if (D.selBoard.size) {
@@ -236,16 +272,6 @@ function tapEmptyCell(r, c) {
   if (D.cur?.k === k) D.cur = { k, d: D.cur.d === "a" ? "d" : "a" };
   else D.cur = { k, d: guessDir([r, c], D.cur?.d || "a") };
   render();
-}
-// Lift a whole word in reading order, ready to lay down elsewhere.
-function liftWord(r, c, forcedDir) {
-  if (!canEditBoard() || !D.board[r + "," + c]) return false;
-  const { d, keys } = wordKeys(r, c, forcedDir);
-  save(); clearPick(); D.cur = { k: keys[0], d };
-  const got = keys.map(k => { const t = D.board[k]; delete D.board[k]; return t; });
-  const blue = got.filter(t => !own(t)), mine = got.filter(own);
-  D.tray.unshift(...blue); D.tray.push(...mine);
-  render(); return true;
 }
 
 const spotAt = (x, y) => { const b = $("board").getBoundingClientRect(); return [Math.floor((y - b.top) / cell), Math.floor((x - b.left) / cell)]; };
@@ -278,38 +304,62 @@ function showDrop(drop) {
   el.style.setProperty("--x", drop.c); el.style.setProperty("--y", drop.r);
   b.appendChild(el);
 }
-function trayDropIndex(x, y, isOwnTile) {
-  let best = -1, bestD = Infinity;
-  for (const b of $("tray").querySelectorAll("button.t[data-i]")) {
-    const i = +b.dataset.i;
-    if (own(D.tray[i]) !== isOwnTile) continue;
-    const r = b.getBoundingClientRect();
-    const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
-    if (d < bestD) { bestD = d; best = i; }
-  }
-  return best;
+function clearRowMarks() {
+  for (const el of $("tray").querySelectorAll(".over,.ins-l,.ins-r")) el.classList.remove("over", "ins-l", "ins-r");
+  $("newrow").classList.remove("over");
 }
-function markTrayOver(idx) {
-  for (const b of $("tray").querySelectorAll("button.t.over")) b.classList.remove("over");
-  if (idx >= 0) $("tray").querySelector(`button.t[data-i="${idx}"]`)?.classList.add("over");
+function findRowDrop(x, y) {
+  const rows = [...$("tray").querySelectorAll(".trow[data-ri]")];
+  if (!rows.length) return null;
+  let bestRow = rows[0], bestDy = Infinity;
+  for (const row of rows) {
+    const r = row.getBoundingClientRect(), cy = r.top + r.height / 2, dy = Math.abs(y - cy);
+    if (dy < bestDy) { bestDy = dy; bestRow = row; }
+  }
+  const ri = +bestRow.dataset.ri;
+  const btns = [...bestRow.querySelectorAll("button.t[data-ti]")];
+  let ti = btns.length;
+  for (let i = 0; i < btns.length; i++) {
+    const r = btns[i].getBoundingClientRect();
+    if (x < r.left + r.width / 2) { ti = i; break; }
+  }
+  return { ri, ti, rowEl: bestRow, btns };
+}
+function showRowMark(target) {
+  clearRowMarks();
+  if (!target) return;
+  target.rowEl.classList.add("over");
+  if (target.ti < target.btns.length) target.btns[target.ti].classList.add("ins-l");
+  else if (target.btns.length) target.btns[target.btns.length - 1].classList.add("ins-r");
+}
+function updateNewRowVis() {
+  const draggingOwn = drag?.started && drag.src === "tray" && drag.sel?.blue === undefined;
+  const selectedOwn = D?.sel && D.sel.blue === undefined && (D.rows[D.sel.ri]?.length || 0) > 1;
+  $("newrow").hidden = !(canArrange() && (draggingOwn || selectedOwn));
 }
 function updateDragTarget() {
   if (!drag?.started) return;
   const vr = $("view").getBoundingClientRect(), tr = $("tray").getBoundingClientRect(), fr = document.querySelector("footer").getBoundingClientRect();
-  const reordering = drag.src === "tray" && (!canEditBoard() || drag.y >= tr.top - 10);
-  const gx = drag.x, gy = reordering ? drag.y : drag.y - (drag.isTouch ? TOUCH_OFFSET_Y : 0);
+  const isOwnTray = drag.src === "tray" && drag.sel?.blue === undefined;
+  const nr = $("newrow").getBoundingClientRect();
+  const inTrayZone = isOwnTray && (!canEditBoard() || drag.y >= tr.top - 10);
+  const gx = drag.x, gy = inTrayZone ? drag.y : drag.y - (drag.isTouch ? TOUCH_OFFSET_Y : 0);
   const g = $("ghost"); g.style.left = gx + "px"; g.style.top = gy + "px";
-  if (reordering) {
-    const idx = trayDropIndex(drag.x, drag.y, own(drag.tile));
-    drag.reorderIdx = idx !== drag.idx ? idx : -1;
-    drag.toTray = false; drag.drop = null;
-    markTrayOver(drag.reorderIdx);
+  if (inTrayZone) {
+    drag.toTray = false; drag.drop = null; showDrop(null);
     document.querySelector("footer").classList.remove("drop-tray");
-    showDrop(null);
+    if (!$("newrow").hidden && drag.y >= nr.top - 6 && drag.y <= nr.bottom + 14) {
+      drag.toNewRow = true; drag.rowDrop = null;
+      clearRowMarks(); $("newrow").classList.add("over");
+    } else {
+      drag.toNewRow = false;
+      const t = findRowDrop(drag.x, drag.y);
+      drag.rowDrop = t ? { ri: t.ri, ti: t.ti } : null;
+      showRowMark(t);
+    }
     return;
   }
-  drag.reorderIdx = -1;
-  markTrayOver(-1);
+  drag.toNewRow = false; drag.rowDrop = null; clearRowMarks();
   const overTray = drag.src === "board" && gy >= fr.top - 8;
   drag.toTray = overTray;
   document.querySelector("footer").classList.toggle("drop-tray", overTray);
@@ -322,7 +372,7 @@ function updateDragTarget() {
 }
 function edgeScroll() {
   edgeRaf = 0;
-  if (!drag?.started || drag.toTray || drag.reorderIdx >= 0 || !canEditBoard()) return;
+  if (!drag?.started || drag.toTray || drag.rowDrop || drag.toNewRow || !canEditBoard()) return;
   const v = $("view"), vr = v.getBoundingClientRect(), m = 42, gx = drag.x, gy = drag.y - (drag.isTouch ? TOUCH_OFFSET_Y : 0);
   let dx = 0, dy = 0;
   if (gx >= vr.left && gx <= vr.right && gy >= vr.top && gy <= vr.bottom) {
@@ -343,36 +393,59 @@ function cancelDrag() {
   clearTimeout(drag.hold); clearTimeout(drag.holdVis);
   drag.el?.classList.remove("dragging", "holding");
   for (const el of $("board").querySelectorAll(".t.dragging")) el.classList.remove("dragging");
-  markTrayOver(-1);
+  clearRowMarks();
   $("ghost").hidden = true;
   $("ghost").innerHTML = "";
   document.querySelector("footer").classList.remove("drop-tray");
   clearDrops();
   drag = null;
+  updateNewRowVis();
 }
 function startDrag(src, e, el, extra) {
   if ((src === "board" ? !canEditBoard() : !canArrange()) || e.button > 0 || pinch) return;
   cancelDrag();
-  drag = { src, el, pointerId: e.pointerId, isTouch: e.pointerType === "touch", x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false, held: false, drop: null, reorderIdx: -1, toTray: false, ...extra };
+  drag = { src, el, pointerId: e.pointerId, isTouch: e.pointerType === "touch", x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false, selecting: false, drop: null, rowDrop: null, toNewRow: false, toTray: false, ...extra };
   if (src === "board" && !(drag.keys?.size > 1)) {
-    drag.holdVis = setTimeout(() => { if (drag && !drag.started) drag.el?.classList.add("holding"); }, 110);
+    drag.holdVis = setTimeout(() => { if (drag && !drag.started && !drag.selecting) drag.el?.classList.add("holding"); }, 90);
     drag.hold = setTimeout(() => {
       if (!drag || drag.started) return;
-      const [r, c] = at(drag.k);
-      if (liftWord(r, c)) { drag.held = true; navigator.vibrate?.(30); }
+      drag.selecting = true;
       drag.el?.classList.remove("holding");
-    }, 380);
+      D.cur = null; D.sel = null;
+      D.selBoard = new Set([drag.k]);
+      for (const t of $("board").querySelectorAll(".t.sel")) t.classList.remove("sel");
+      drag.el?.classList.add("sel");
+      $("status").textContent = "Drag across tiles to highlight (1)";
+      navigator.vibrate?.(22);
+    }, 240);
   }
+}
+function selFromBtn(b) {
+  if (b.dataset.bi !== undefined) return { blue: +b.dataset.bi };
+  if (b.dataset.ri !== undefined && b.dataset.ti !== undefined) return { ri: +b.dataset.ri, ti: +b.dataset.ti };
+  return null;
 }
 $("tray").addEventListener("pointerdown", e => {
   const b = e.target.closest("button.t"); if (!b) return;
-  const idx = +b.dataset.i;
-  if (D.tray[idx]) startDrag("tray", e, b, { idx, tile: D.tray[idx] });
+  const sel = selFromBtn(b), tile = getTrayTile(sel);
+  if (tile) startDrag("tray", e, b, { sel, tile });
 });
 $("tray").addEventListener("click", e => {
-  if (e.detail !== 0) return;
-  const b = e.target.closest("button.t"); if (b) tapTray(+b.dataset.i);
+  const pl = e.target.closest("button[data-place-row]");
+  if (pl) return placeRowAtCursor(+pl.dataset.placeRow);
+  const b = e.target.closest("button.t");
+  if (b) { if (e.detail === 0) tapTray(selFromBtn(b)); return; }
+  const row = e.target.closest(".trow[data-ri]");
+  if (row && D?.sel && D.sel.blue === undefined) {
+    const ri = +row.dataset.ri, t = D.rows[D.sel.ri].splice(D.sel.ti, 1)[0];
+    D.rows[ri].push(t); D.sel = null; syncRackRows(); navigator.vibrate?.(8); render();
+  }
 });
+$("newrow").onclick = () => {
+  if (!D?.sel || D.sel.blue !== undefined) return;
+  const t = D.rows[D.sel.ri].splice(D.sel.ti, 1)[0];
+  D.rows.push([t]); D.sel = null; syncRackRows(); navigator.vibrate?.(10); render();
+};
 $("board").addEventListener("pointerdown", e => {
   if (pinch || !canEditBoard()) return;
   const tEl = e.target.closest(".t[data-k]");
@@ -391,8 +464,17 @@ addEventListener("pointermove", e => {
   if (boardTap && e.pointerId === boardTap.id && Math.hypot(e.clientX - boardTap.x, e.clientY - boardTap.y) > 9) boardTap = null;
   if (!drag || e.pointerId !== drag.pointerId) return;
   drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.selecting) {
+    const [r, c] = spotAt(drag.x, drag.y), k = r + "," + c;
+    if (D.board[k] && !D.selBoard.has(k)) {
+      D.selBoard.add(k);
+      $("board").querySelector(`.t[data-k="${k}"]`)?.classList.add("sel");
+      $("status").textContent = `Drag across tiles to highlight (${D.selBoard.size})`;
+      navigator.vibrate?.(8);
+    }
+    return;
+  }
   if (!drag.started) {
-    if (drag.held) return;
     if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) < 7) return;
     clearTimeout(drag.hold); clearTimeout(drag.holdVis);
     drag.el?.classList.remove("holding");
@@ -413,6 +495,7 @@ addEventListener("pointermove", e => {
       g.className = "t " + (isOwn ? "mine" : "lift");
     }
     g.hidden = false;
+    updateNewRowVis();
     navigator.vibrate?.(10);
   }
   updateDragTarget();
@@ -426,16 +509,21 @@ addEventListener("pointerup", e => {
   if (!drag || e.pointerId !== drag.pointerId) return;
   const d = drag;
   cancelDrag();
-  if (d.held) return;
+  if (d.selecting) { render(); return; }
   if (!d.started) {
-    if (d.src === "tray") tapTray(d.idx);
+    if (d.src === "tray") tapTray(d.sel);
     else if (d.src === "board") tapBoardTile(d.k);
     return;
   }
-  if (d.src === "tray" && d.reorderIdx >= 0 && d.reorderIdx !== d.idx) {
-    const [t] = D.tray.splice(d.idx, 1);
-    D.tray.splice(d.reorderIdx, 0, t);
-    D.sel = null; syncRackOrder(); navigator.vibrate?.(10); render();
+  if (d.src === "tray" && d.sel?.blue === undefined && d.toNewRow) {
+    const t = D.rows[d.sel.ri].splice(d.sel.ti, 1)[0];
+    D.rows.push([t]); D.sel = null; syncRackRows(); navigator.vibrate?.(10); render();
+  } else if (d.src === "tray" && d.sel?.blue === undefined && d.rowDrop) {
+    let { ri, ti } = d.rowDrop;
+    const t = D.rows[d.sel.ri].splice(d.sel.ti, 1)[0];
+    if (ri === d.sel.ri && ti > d.sel.ti) ti--;
+    D.rows[ri].splice(ti, 0, t);
+    D.sel = null; syncRackRows(); navigator.vibrate?.(10); render();
   } else if (d.toTray && d.src === "board" && canEditBoard()) {
     if (d.keys?.size > 1) liftGroup(d.keys);
     else { save(); toTray(D.board[d.k]); delete D.board[d.k]; clearPick(); navigator.vibrate?.(12); render(); }
@@ -444,7 +532,7 @@ addEventListener("pointerup", e => {
       const dr = d.drop.r - d.anchor[0], dc = d.drop.c - d.anchor[1];
       if ((dr || dc) && !shiftGroup(d.keys, dr, dc, false)) toast("Blocked by another tile");
     } else if (d.src === "tray") {
-      save(); const [t] = D.tray.splice(d.idx, 1), old = D.board[d.drop.k];
+      save(); const t = takeTrayTile(d.sel), old = D.board[d.drop.k];
       D.board[d.drop.k] = t; if (old) toTray(old); clearPick();
       navigator.vibrate?.(12); render();
     } else if (d.src === "board" && d.drop.k !== d.k) {
@@ -489,26 +577,19 @@ $("ctx").onclick = e => {
   const a = b.dataset.ctx;
   if (a === "clear") { clearPick(); render(); }
   else if (a === "dir" && D.cur) { D.cur.d = D.cur.d === "a" ? "d" : "a"; render(); }
-  else if (a === "multi" && D.selBoard.size) { D.multi = !D.multi; render(); }
   else if (a === "lift" && D.selBoard.size) liftGroup(D.selBoard);
-  else if ((a === "word" || a === "word-a" || a === "word-d") && D.selBoard.size === 1) {
-    const [r, c] = at([...D.selBoard][0]);
-    const dir = a === "word-a" ? "a" : a === "word-d" ? "d" : undefined;
-    D.selBoard = new Set(wordKeys(r, c, dir).keys);
-    navigator.vibrate?.(10); render();
-  }
 };
 $("nudge").onclick = e => {
   const b = e.target.closest("button"); if (!b || !D?.selBoard.size) return;
   shiftGroup(D.selBoard, +b.dataset.dr, +b.dataset.dc, true);
 };
-$("undo").onclick = () => { const h = D.hist.pop(); if (h) { [D.board, D.tray, D.cur] = JSON.parse(h); D.sel = null; D.selBoard.clear(); D.multi = false; D.bad = []; render(); } };
-$("reset").onclick = () => { D.board = { ...S.board }; D.tray = orderRack(S.rack); D.hist = []; D.bad = []; clearPick(); render(); };
+$("undo").onclick = () => { const h = D.hist.pop(); if (h) { [D.board, D.blue, D.rows, D.cur] = JSON.parse(h); D.sel = null; D.selBoard.clear(); D.bad = []; render(); } };
+$("reset").onclick = () => { D.board = { ...S.board }; D.blue = []; D.rows = buildRows(S.rack); D.hist = []; D.bad = []; clearPick(); render(); };
 $("shuffle").onclick = () => {
   if (!D) return;
-  const blue = D.tray.filter(t => !own(t)), mine = D.tray.filter(own);
+  const mine = D.rows.flat();
   for (let i = mine.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mine[i], mine[j]] = [mine[j], mine[i]]; }
-  D.tray = [...blue, ...mine]; D.sel = null; syncRackOrder(); render();
+  D.rows = packRows(mine); D.sel = null; syncRackRows(); render();
 };
 const moves = () => Object.entries(D.board).map(([k, t]) => { const [r, c] = at(k); return { id: t.id, r, c }; });
 $("done").onclick = () => {
@@ -522,7 +603,17 @@ addEventListener("keydown", e => {
   const go = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
   if (go && D.selBoard.size) shiftGroup(D.selBoard, go[0], go[1], true);
   else if (go && D.cur) { let [r, c] = at(D.cur.k); do { r += go[0]; c += go[1]; } while (D.board[r + "," + c]); if (r >= 0 && c >= 0 && r < SIZE && c < SIZE) { D.cur.k = r + "," + c; render(); reveal(D.cur.k); } }
-  else if (/^[a-z]$/i.test(e.key) && D.cur) { const i = D.tray.findIndex(t => t.l === e.key.toUpperCase()); if (i >= 0) placeAtCursor(i); }
+  else if (/^[a-z]$/i.test(e.key) && D.cur) {
+    const L = e.key.toUpperCase();
+    const bi = D.blue.findIndex(t => t.l === L);
+    if (bi >= 0) placeAtCursor({ blue: bi });
+    else {
+      for (let ri = 0; ri < D.rows.length; ri++) {
+        const ti = D.rows[ri].findIndex(t => t.l === L);
+        if (ti >= 0) { placeAtCursor({ ri, ti }); break; }
+      }
+    }
+  }
   else if (e.key === "Backspace") $("undo").click();
   else if (e.key === "Escape") { clearPick(); render(); }
   else if (e.key === " " && D.cur && !e.target.closest("button")) { D.cur.d = D.cur.d === "a" ? "d" : "a"; render(); }
@@ -534,10 +625,9 @@ addEventListener("keydown", e => {
 function render() {
   if (!D) return;
   const mine = myTurn(), n = played(), lift = lifted(), bad = new Set(D.bad);
-  if (!mine) { D.cur = null; D.selBoard.clear(); D.multi = false; }
-  if (D.sel !== null && !D.tray[D.sel]) D.sel = null;
+  if (!mine) { D.cur = null; D.selBoard.clear(); }
+  if (D.sel && !getTrayTile(D.sel)) D.sel = null;
   for (const k of [...D.selBoard]) if (!D.board[k]) D.selBoard.delete(k);
-  if (!D.selBoard.size) D.multi = false;
   $("players").innerHTML = S.players.map((p, i) => `<div class="pl ${i === S.turn && !S.over ? "now" : ""} ${p.on ? "" : "off"}"><span class="n">${p.n}</span>${i === S.you ? "You" : esc(p.name)}${SHOW_POWERS ? `<i>${"★".repeat(p.tokens)}</i>` : ""}</div>`).join("");
   $("bag").innerHTML = `Bag <b>${S.bag}</b>`;
   $("bag").className = S.bag ? "" : "empty";
@@ -548,40 +638,42 @@ function render() {
     return `<div class="t ${bad.has(k) ? "bad" : own(t) ? "mine" : S.last.includes(t.id) ? "last" : ""} ${D.selBoard.has(k) ? "sel" : ""}" data-k="${k}" style="--x:${c};--y:${r}">${t.l}</div>`;
   }).join("") + (D.cur && mine ? (([r, c]) => `<div id="cur" style="--x:${c};--y:${r}">${D.cur.d === "a" ? "→" : "↓"}</div>`)(at(D.cur.k)) : "");
 
-  const cols = innerWidth < 520 ? (D.tray.length <= 14 ? 7 : innerWidth < 400 ? 8 : 9) : Math.min(12, Math.max(9, D.tray.length));
-  $("tray").style.setProperty("--cols", cols);
-  $("tray").className = cols >= 8 && innerWidth < 520 ? "dense" : "";
-  $("tray").innerHTML = D.tray.map((t, i) => `<button type="button" class="t ${own(t) ? "" : "lift"} ${D.sel === i ? "sel" : ""}" data-i="${i}" aria-pressed="${D.sel === i}" aria-label="${t.l}${own(t) ? "" : ", from the table"}">${t.l}</button>`).join("");
+  const blueHtml = D.blue.length
+    ? `<div class="trow bluerow ${D.blue.length >= 8 ? "long" : ""}">${D.blue.map((t, bi) => {
+      const sel = D.sel?.blue === bi;
+      return `<button type="button" class="t lift ${sel ? "sel" : ""}" data-bi="${bi}" aria-pressed="${sel}" aria-label="${t.l}, from the table">${t.l}</button>`;
+    }).join("")}</div>`
+    : "";
+  const rowsHtml = D.rows.map((row, ri) => {
+    const placeBtn = mine && D.cur && row.length >= 2 ? `<button type="button" class="rplace" data-place-row="${ri}">Place</button>` : "";
+    return `<div class="trow ${row.length >= 8 ? "long" : ""}" data-ri="${ri}">${row.map((t, ti) => {
+      const sel = D.sel?.ri === ri && D.sel?.ti === ti;
+      return `<button type="button" class="t ${sel ? "sel" : ""}" data-ri="${ri}" data-ti="${ti}" aria-pressed="${sel}" aria-label="${t.l}">${t.l}</button>`;
+    }).join("")}${placeBtn}</div>`;
+  }).join("");
+  $("tray").innerHTML = blueHtml + rowsHtml;
+  updateNewRowVis();
 
   let msg = "", ctx = "";
   if (S.over) {
     const r = S.over.rematch || [], on = S.players.filter(p => p.on).length;
     msg = r.length ? `Play again: ${r.length}/${on} ready` : "Game over";
   } else if (S.you < 0) msg = "Watching. You can join the next game.";
-  else if (D.sel !== null) {
-    msg = mine ? `Tap a square to place ${D.tray[D.sel].l}` : `Tap another tile to swap with ${D.tray[D.sel].l}`;
+  else if (D.sel) {
+    const tl = getTrayTile(D.sel).l;
+    msg = mine ? `Tap a square to place ${tl}` : `Swap ${tl}, tap a row, or + New row`;
     ctx = `<button type="button" class="x" data-ctx="clear" aria-label="Cancel">✕</button>`;
   } else if (D.selBoard.size) {
     const cnt = D.selBoard.size;
-    if (cnt === 1) {
-      const k = [...D.selBoard][0], [r, c] = at(k), h = wordLen(r, c, "a") > 1, v = wordLen(r, c, "d") > 1;
-      msg = D.multi ? "Tap tiles to add" : `Move ${D.board[k].l}`;
-      ctx = (h && v ? `<button type="button" data-ctx="word-a">Word →</button><button type="button" data-ctx="word-d">Word ↓</button>` : (h || v ? `<button type="button" data-ctx="word">Word</button>` : ""))
-        + `<button type="button" data-ctx="multi" aria-pressed="${D.multi}">+Multi</button>`
-        + `<button type="button" data-ctx="lift">Lift</button>`
-        + `<button type="button" class="x" data-ctx="clear" aria-label="Cancel">✕</button>`;
-    } else {
-      msg = D.multi ? `${cnt} selected · tap to toggle` : `${cnt} selected · drag or nudge`;
-      ctx = `<button type="button" data-ctx="multi" aria-pressed="${D.multi}">+Multi</button>`
-        + `<button type="button" data-ctx="lift">Lift ${cnt}</button>`
-        + `<button type="button" class="x" data-ctx="clear" aria-label="Cancel">✕</button>`;
-    }
+    msg = cnt === 1 ? `Move ${D.board[[...D.selBoard][0]].l} · drag or nudge` : `${cnt} highlighted · drag to move`;
+    ctx = `<button type="button" data-ctx="lift">${cnt > 1 ? `Lift ${cnt}` : "Lift"}</button>`
+      + `<button type="button" class="x" data-ctx="clear" aria-label="Cancel">✕</button>`;
   } else if (D.cur) {
     msg = `Tap tiles to spell ${D.cur.d === "a" ? "across" : "down"}`;
     ctx = `<button type="button" data-ctx="dir">${D.cur.d === "d" ? "↓ Down" : "→ Across"}</button><button type="button" class="x" data-ctx="clear" aria-label="Clear cursor">✕</button>`;
   } else if (lift) msg = `${lift} blue ${lift > 1 ? "tiles" : "tile"} left to place`;
   else if (mine) msg = n ? `${n} played` : (S.bag ? "Your turn · drag or tap a tile" : "Bag empty · clear your hand to win!");
-  else msg = `${S.players[S.turn].name}'s turn · drag or tap rack to arrange`;
+  else msg = `${S.players[S.turn].name}'s turn · organize words below`;
   $("status").textContent = msg;
   $("ctx").innerHTML = ctx;
 
@@ -592,7 +684,7 @@ function render() {
   }
 
   $("undo").disabled = $("reset").disabled = !dirty() || !mine;
-  $("shuffle").disabled = D.tray.filter(own).length < 2 || S.over;
+  $("shuffle").disabled = D.rows.flat().length < 2 || S.over;
   $("powers").hidden = !SHOW_POWERS;
   $("powers").disabled = !mine; $("powers").textContent = "Powers" + (S.you >= 0 ? " " + S.players[S.you].tokens : "");
   $("done").disabled = !S.over && (!mine || (n > 0 && lift > 0));

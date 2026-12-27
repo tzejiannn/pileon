@@ -60,8 +60,8 @@ header{background:var(--deep);color:#fff2d8;padding:max(6px,env(safe-area-inset-
 #board .t.sel{transform:translateY(-3px) scale(1.07);outline:3px solid #fff;box-shadow:0 6px 0 var(--edge),0 8px 14px #0006;z-index:3}
 #board .t.mine.sel{box-shadow:0 6px 0 var(--sunedge),0 8px 14px #0006}
 #board .t.dragging{opacity:.25;transform:scale(.92)}
-#board .t.holding{animation:holdpulse .38s ease-out forwards}
-@keyframes holdpulse{0%{transform:scale(1)}100%{transform:scale(1.16);outline:3px solid var(--sky)}}
+#board .t.holding{animation:holdpulse .18s ease-out forwards}
+@keyframes holdpulse{0%{transform:scale(1)}100%{transform:scale(1.14);outline:3px solid var(--sun)}}
 #board .last{outline:3px solid #fff}#board .bad{background:#2b1512;color:#fff;box-shadow:0 3px 0 #000;outline:2px solid #fff}
 #cur{border:3px solid var(--sun);border-radius:8px;display:grid;place-items:center;color:var(--sun);font-size:calc(var(--c)*.55);line-height:1;background:#ffc93c22}
 #board .drop{border:3px dashed #fff;border-radius:9px;background:#ffffff2b;z-index:2;transition:transform .08s ease}
@@ -81,13 +81,20 @@ footer>*{max-width:640px;margin-inline:auto}
 #nudge{display:flex;gap:6px;margin-bottom:7px}
 #nudge button{flex:1;min-height:38px;padding:0;font-size:18px;border-radius:10px;background:var(--soft);box-shadow:0 2px 0 var(--edge)}
 #nudge button:active:not(:disabled){translate:0 1px;box-shadow:0 1px 0 var(--edge)}
-#tray{display:grid;grid-template-columns:repeat(var(--cols,7),minmax(0,1fr));gap:6px 5px;min-height:48px;margin-bottom:8px;align-items:center}
-#tray .t{min-height:0;width:100%;max-width:52px;margin-inline:auto;aspect-ratio:1;padding:0;font-size:clamp(20px,6vw,27px);font-weight:400;border-radius:9px;touch-action:none;cursor:grab;transition:transform .12s ease,opacity .12s ease}
-#tray.dense .t{font-size:clamp(17px,4.8vw,23px);border-radius:8px}
-#tray .t.sel{transform:translateY(-6px) scale(1.08);outline:3px solid #1c6fd1;box-shadow:0 6px 0 var(--edge),0 8px 14px #0004;z-index:2}
-#tray .t.lift.sel{box-shadow:0 6px 0 var(--skyedge),0 8px 14px #0004}
-#tray .t.over{outline:3px dashed var(--sunedge);transform:scale(1.06)}
-#tray .t.dragging{opacity:.22;transform:scale(.9)}
+#tray{display:flex;flex-direction:column;gap:5px;min-height:46px;max-height:152px;overflow-y:auto;margin-bottom:8px;scrollbar-width:none}
+.trow{display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none;padding:3px 4px;border-radius:10px;background:color-mix(in srgb,var(--soft) 55%,transparent);min-height:44px;transition:background .12s,outline-color .12s}
+.trow.bluerow{background:color-mix(in srgb,var(--sky) 24%,transparent);outline:2px dashed var(--skyedge);outline-offset:-2px}
+.trow.over{background:color-mix(in srgb,var(--sun) 26%,var(--soft))}
+.trow .t{flex:none;width:42px;height:42px;min-height:0;padding:0;font-size:25px;font-weight:400;border-radius:9px;touch-action:none;cursor:grab;position:relative;transition:transform .12s ease,opacity .12s ease}
+.trow.long .t{width:35px;height:35px;font-size:21px;border-radius:8px}
+.trow .t.sel{transform:translateY(-5px) scale(1.07);outline:3px solid #1c6fd1;box-shadow:0 5px 0 var(--edge),0 8px 12px #0004;z-index:2}
+.trow .t.lift.sel{box-shadow:0 5px 0 var(--skyedge),0 8px 12px #0004}
+.trow .t.dragging{opacity:.22;transform:scale(.9)}
+.trow .t.ins-l::before,.trow .t.ins-r::after{content:"";position:absolute;top:2px;bottom:2px;width:4px;border-radius:2px;background:var(--sunedge)}
+.trow .t.ins-l::before{left:-4px}.trow .t.ins-r::after{right:-4px}
+.trow .rplace{margin-left:auto;flex:none;min-height:32px;padding:0 9px;border-radius:8px;font-size:12.5px;background:var(--sun);color:var(--ink)}
+#newrow{width:100%;min-height:34px;margin:-2px 0 8px;border:2px dashed var(--edge);border-radius:10px;background:var(--soft);font-size:13px;font-weight:700;opacity:.85;transition:background .12s,border-color .12s}
+#newrow.over{background:color-mix(in srgb,var(--sun) 35%,var(--soft));border-color:var(--sunedge);opacity:1}
 footer .row{margin-bottom:8px;gap:6px}footer .row button{flex:1 1 auto;min-height:40px;padding:0 6px;font-size:14px}#more{flex:0 0 40px!important}
 footer .go{display:block;min-height:46px;font-size:17px}
 #ghost{position:fixed;left:0;top:0;width:54px;height:54px;font-size:34px;pointer-events:none;z-index:50;transform:translate(-50%,-50%) scale(1.12);box-shadow:0 5px 0 var(--edge),0 14px 24px #0006;will-change:left,top}
