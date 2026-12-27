@@ -34,6 +34,7 @@ input{width:100%;min-height:48px;border:2px solid var(--edge);border-radius:12px
 #lobby section{margin-top:12px}#lcode{letter-spacing:.06em}#lobby h2{margin-bottom:14px}
 #seats{list-style:none;padding:0;margin:20px 0}#seats li{display:flex;gap:10px;align-items:center;padding:8px 0;font-weight:700}#seats .t{width:34px;height:34px;font-size:22px}#seats small{font-weight:500}
 .opt{margin-bottom:14px}.opt b{display:block;margin-bottom:6px}.opt .row button{flex:1;padding:0 6px}.opt [aria-pressed=true]{background:var(--ink);color:var(--tile)}:root .opt small{display:block;margin-top:4px;font-size:14px}
+.optview{display:flex;gap:8px;margin-bottom:16px}.optview div{flex:1;padding:10px 12px;border-radius:12px;background:var(--soft)}.optview small{display:block;font-size:13px;opacity:.75}.optview b{font-size:18px}
 @media(prefers-color-scheme:dark){.opt [aria-pressed=true]{background:var(--tile);color:var(--ink)}}
 #lnote{text-align:center;margin:12px 0}summary{font-weight:700;padding:10px 0;cursor:pointer}
 

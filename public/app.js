@@ -102,14 +102,32 @@ const OPT = [
   ["hand", "Starting tiles", [[9, "9"], [11, "11"], [14, "14"]]],
 ];
 function lobby() {
+  const host = S.host ?? 0, isHost = S.you >= 0 && S.you === host, hostName = S.players[host]?.name || "the host";
   $("lcode").textContent = code;
-  $("seats").innerHTML = S.players.map((p, i) => `<li><span class="t ${i === S.you ? "mine" : ""}">${esc(p.name[0].toUpperCase())}</span>${esc(p.name)} <small>${i === S.you ? "you" : p.on ? "" : "away"}</small></li>`).join("");
-  $("opts").innerHTML = OPT.map(([k, t, c]) => `<div class="opt"><b>${t}</b><div class="row">${c.map(([v, n]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${S.opts[k] === v}">${n}</button>`).join("")}</div></div>`).join("");
-  $("start").disabled = S.you < 0 || S.players.filter(p => p.on).length < 2;
-  $("lnote").textContent = S.you < 0 ? "This table is full." : $("start").disabled ? "Waiting for at least one more player." : "";
+  $("seats").innerHTML = S.players.map((p, i) => {
+    const tags = [i === host && `<span class="rdy">Host</span>`, i === S.you && "<small>you</small>", !p.on && "<small>away</small>"].filter(Boolean).join(" ");
+    return `<li><span class="t ${i === S.you ? "mine" : ""}">${esc(p.name[0].toUpperCase())}</span>${esc(p.name)} ${tags}</li>`;
+  }).join("");
+  if (isHost) {
+    $("opts").innerHTML = OPT.map(([k, t, c]) => `<div class="opt"><b>${t}</b><div class="row">${c.map(([v, n]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${S.opts[k] === v}">${n}</button>`).join("")}</div></div>`).join("");
+  } else {
+    $("opts").innerHTML = `<div class="optview">${OPT.map(([k, t, c]) => {
+      const label = c.find(([v]) => v === S.opts[k])?.[1] ?? S.opts[k];
+      return `<div><small>${t}</small><b>${esc(label)}</b></div>`;
+    }).join("")}</div>`;
+  }
+  const online = S.players.filter(p => p.on).length;
+  $("start").hidden = !isHost;
+  $("start").disabled = !isHost || online < 2;
+  $("lnote").textContent = S.you < 0 ? "This table is full."
+    : !isHost ? `Waiting for ${hostName} to start the game…`
+    : online < 2 ? "Waiting for at least one more player." : "";
 }
-$("opts").onclick = e => { const b = e.target.closest("button"); if (b) send({ t: "opts", opts: { ...S.opts, [b.dataset.k]: +b.dataset.v } }); };
-$("start").onclick = () => send({ t: "start" });
+$("opts").onclick = e => {
+  if (S?.you !== (S?.host ?? 0)) return;
+  const b = e.target.closest("button"); if (b) send({ t: "opts", opts: { ...S.opts, [b.dataset.k]: +b.dataset.v } });
+};
+$("start").onclick = () => { if (S?.you === (S?.host ?? 0)) send({ t: "start" }); };
 $("leave").onclick = () => { send({ t: "leave" }); wantOpen = false; ws.close(); S = null; history.replaceState(null, "", location.pathname); location.reload(); };
 $("share").onclick = async () => {
   const url = location.origin + location.pathname + "#" + code;
@@ -149,6 +167,18 @@ const sameSel = (a, b) => !!(a && b && (a.blue !== undefined ? a.blue === b.blue
 function guessDir([r, c], keep) {
   const has = (y, x) => !!D.board[y + "," + x], v = has(r - 1, c) || has(r + 1, c), h = has(r, c - 1) || has(r, c + 1);
   return v && !h ? "d" : h && !v ? "a" : keep;
+}
+function wordKeys(r, c, forcedDir) {
+  const run = d => {
+    const [y, x] = d === "a" ? [0, 1] : [1, 0], keys = [];
+    let a = r, b = c;
+    while (D.board[(a - y) + "," + (b - x)]) { a -= y; b -= x; }
+    for (let k; D.board[k = a + "," + b]; a += y, b += x) keys.push(k);
+    return keys;
+  };
+  if (forcedDir) return { d: forcedDir, keys: run(forcedDir) };
+  const h = run("a"), v = run("d");
+  return v.length > h.length ? { d: "d", keys: v } : { d: "a", keys: h };
 }
 function canShiftGroup(keys, dr, dc) {
   if (!keys.size || (!dr && !dc)) return false;
@@ -412,10 +442,11 @@ function startDrag(src, e, el, extra) {
       drag.selecting = true;
       drag.el?.classList.remove("holding");
       D.cur = null; D.sel = null;
-      D.selBoard = new Set([drag.k]);
+      const [r, c] = at(drag.k), { keys } = wordKeys(r, c);
+      D.selBoard = new Set(keys);
       for (const t of $("board").querySelectorAll(".t.sel")) t.classList.remove("sel");
-      drag.el?.classList.add("sel");
-      $("status").textContent = "Drag across tiles to highlight (1)";
+      for (const k of D.selBoard) $("board").querySelector(`.t[data-k="${k}"]`)?.classList.add("sel");
+      $("status").textContent = `${D.selBoard.size} highlighted · drag to add or release to move`;
       navigator.vibrate?.(22);
     }, 240);
   }

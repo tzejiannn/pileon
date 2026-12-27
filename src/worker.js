@@ -59,8 +59,10 @@ export class Room extends DurableObject {
     const fail = r => ws.send(JSON.stringify({ t: "err", msg: r.error, bad: r.bad }));
 
     if (!this.playing()) {
-      if (m.t === "opts") s.opts = L.cleanOpts(m.opts);
-      else if (m.t === "leave") { s.seats.splice(me, 1); s.game = null; s.rematch = []; ws.serializeAttachment({}); }
+      if (m.t === "opts") {
+        if (me !== 0) return fail({ error: "Only the host can change settings." });
+        s.opts = L.cleanOpts(m.opts);
+      } else if (m.t === "leave") { s.seats.splice(me, 1); s.game = null; s.rematch = []; ws.serializeAttachment({}); }
       else if (m.t === "again" && s.game?.over) {
         const myPid = this.pid(ws);
         const onlineSeats = s.seats.filter(x => this.online(x.pid));
@@ -74,6 +76,7 @@ export class Room extends DurableObject {
           this.beginTurn();
         }
       } else if (m.t === "start" && !s.game?.over) {
+        if (me !== 0) return fail({ error: "Only the host can start the game." });
         s.seats = s.seats.filter(x => this.online(x.pid));
         if (s.seats.length < L.RULES.minPlayers) { await this.commit(); return fail({ error: "You need at least two players." }); }
         s.rematch = [];
@@ -115,7 +118,7 @@ export class Room extends DurableObject {
 
   view(pid, gone) {
     const { seats, opts, game: G, v, deadline, rematch = [] } = this.s, you = seats.findIndex(x => x.pid === pid);
-    const out = { t: "state", v, you, opts, players: seats.map((x, i) => ({ name: x.name, on: this.online(x.pid, gone), ...(G && { n: G.players[i].rack.length, tokens: G.players[i].tokens }) })) };
+    const out = { t: "state", v, you, host: seats.length ? 0 : -1, opts, players: seats.map((x, i) => ({ name: x.name, on: this.online(x.pid, gone), ...(G && { n: G.players[i].rack.length, tokens: G.players[i].tokens }) })) };
     if (G) Object.assign(out, {
       board: G.board, rack: G.players[you]?.rack || [], turn: G.turn, bag: G.bag.length, cap: L.cap(G), left: Math.max(0, deadline - Date.now()),
       powerUsed: G.powerUsed, log: G.log, last: G.last,
