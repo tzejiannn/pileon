@@ -42,7 +42,10 @@
 
 <main id="game" hidden>
   <header>
-    <div id="players"></div>
+    <div id="headrow">
+      <div id="players"></div>
+      <div id="bag" aria-label="Tiles remaining in bag"></div>
+    </div>
     <div id="clock"><i></i><b></b></div>
   </header>
   <div id="stage">
@@ -51,6 +54,7 @@
   </div>
   <footer>
     <div id="bar"><p id="status"></p><div id="ctx"></div></div>
+    <div id="nudge" hidden></div>
     <div id="tray" aria-label="Your tiles"></div>
     <div class="row">
       <button id="undo">Undo</button><button id="reset">Reset</button><button id="shuffle" aria-label="Shuffle your tiles">Shuffle</button><button id="powers" hidden>Powers</button><button id="more" aria-label="Rules and history">?</button>

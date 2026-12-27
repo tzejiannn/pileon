@@ -121,8 +121,14 @@ export function play(G, moves, dict) {
   if ((fresh[0]?.length || 0) > p.best.length) p.best = fresh[0];
   let note = `${p.name} played ${tiles(added.length)}: ${fresh.slice(0, 4).join(", ")}`;
   if (added.length >= RULES.tokenAt && p.tokens < RULES.maxTokens && p.rack.length) { p.tokens++; note += ", and earned a power"; }
-  say(G, note);
-  if (!p.rack.length) finish(G, "cleared"); else next(G);
+  if (!p.rack.length && !G.bag.length) {
+    say(G, note);
+    finish(G, "cleared");
+  } else {
+    if (!p.rack.length) { const got = draw(G, p, 1); note += ` — cleared hand and drew ${got}`; }
+    say(G, note);
+    next(G);
+  }
   return {};
 }
 

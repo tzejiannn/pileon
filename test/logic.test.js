@@ -36,7 +36,20 @@ test("rejects bad words, loose tiles, missing and forged tiles", () => {
   assert.match(bad([...table, [910, 5, 99]]), /does not match/);
   assert.equal(G.players[0].rack.length, 4); assert.equal(G.turn, 0);
 });
-test("clearing your hand wins", () => { const G = setup(); G.players[0].rack = [T(910, "S")]; L.play(G, mv([...table, [910, 5, 8]]), D); assert.deepEqual(G.over.winners, [0]); });
+test("clearing your hand only wins once the bag is empty", () => {
+  const G = setup(), bagBefore = G.bag.length;
+  G.players[0].rack = [T(910, "S")];
+  assert.deepEqual(L.play(G, mv([...table, [910, 5, 8]]), D), {});
+  assert.equal(G.over, null);
+  assert.equal(G.players[0].rack.length, 1);
+  assert.equal(G.bag.length, bagBefore - 1);
+
+  const G2 = setup();
+  G2.bag = [];
+  G2.players[0].rack = [T(910, "S")];
+  assert.deepEqual(L.play(G2, mv([...table, [910, 5, 8]]), D), {});
+  assert.deepEqual(G2.over.winners, [0]);
+});
 test("draws respect the hand limit", () => { const G = setup(); L.pass(G); assert.equal(G.players[0].rack.length, 5); L.pass(G, true); assert.equal(G.players[1].rack.length, 16); assert.equal(G.players[0].rack.length, 6);
   G.players[0].rack = Array.from({ length: 18 }, (_, i) => T(500 + i, "E")); L.pass(G, true); assert.equal(G.players[0].rack.length, 19); });
 test("toss swaps with bag, steal is removed, one power per turn", () => {

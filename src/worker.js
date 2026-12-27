@@ -20,7 +20,8 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      this.s = (await ctx.storage.get("s")) || { seats: [], opts: L.DEFAULTS, game: null, v: 0, deadline: 0 };
+      this.s = (await ctx.storage.get("s")) || { seats: [], opts: L.DEFAULTS, game: null, v: 0, deadline: 0, rematch: [] };
+      if (!Array.isArray(this.s.rematch)) this.s.rematch = [];
     });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -59,10 +60,23 @@ export class Room extends DurableObject {
 
     if (!this.playing()) {
       if (m.t === "opts") s.opts = L.cleanOpts(m.opts);
-      else if (m.t === "leave") { s.seats.splice(me, 1); s.game = null; ws.serializeAttachment({}); }
-      else if (m.t === "start") {
+      else if (m.t === "leave") { s.seats.splice(me, 1); s.game = null; s.rematch = []; ws.serializeAttachment({}); }
+      else if (m.t === "again" && s.game?.over) {
+        const myPid = this.pid(ws);
+        const onlineSeats = s.seats.filter(x => this.online(x.pid));
+        if (onlineSeats.length < L.RULES.minPlayers) { await this.commit(); return fail({ error: "You need at least two players." }); }
+        s.rematch = s.rematch.filter(p => onlineSeats.some(x => x.pid === p));
+        if (!s.rematch.includes(myPid)) s.rematch.push(myPid);
+        if (onlineSeats.every(x => s.rematch.includes(x.pid))) {
+          s.seats = onlineSeats;
+          s.rematch = [];
+          s.game = L.newGame(s.seats.map(x => x.name), s.opts);
+          this.beginTurn();
+        }
+      } else if (m.t === "start" && !s.game?.over) {
         s.seats = s.seats.filter(x => this.online(x.pid));
         if (s.seats.length < L.RULES.minPlayers) { await this.commit(); return fail({ error: "You need at least two players." }); }
+        s.rematch = [];
         s.game = L.newGame(s.seats.map(x => x.name), s.opts);
         this.beginTurn();
       } else return;
@@ -100,12 +114,16 @@ export class Room extends DurableObject {
   }
 
   view(pid, gone) {
-    const { seats, opts, game: G, v, deadline } = this.s, you = seats.findIndex(x => x.pid === pid);
+    const { seats, opts, game: G, v, deadline, rematch = [] } = this.s, you = seats.findIndex(x => x.pid === pid);
     const out = { t: "state", v, you, opts, players: seats.map((x, i) => ({ name: x.name, on: this.online(x.pid, gone), ...(G && { n: G.players[i].rack.length, tokens: G.players[i].tokens }) })) };
     if (G) Object.assign(out, {
       board: G.board, rack: G.players[you]?.rack || [], turn: G.turn, bag: G.bag.length, cap: L.cap(G), left: Math.max(0, deadline - Date.now()),
       powerUsed: G.powerUsed, log: G.log, last: G.last,
-      over: G.over && { ...G.over, table: G.players.map(p => ({ words: p.words, best: p.best, rack: p.rack.map(t => t.l).join("") })) },
+      over: G.over && {
+        ...G.over,
+        rematch: seats.map((x, i) => this.online(x.pid, gone) && rematch.includes(x.pid) ? i : -1).filter(i => i >= 0),
+        table: G.players.map(p => ({ words: p.words, best: p.best, rack: p.rack.map(t => t.l).join("") })),
+      },
     });
     return out;
   }
@@ -117,7 +135,7 @@ export class Room extends DurableObject {
     }
     if (this.ctx.getWebSockets().length) return this.ctx.storage.setAlarm(Date.now() + DAY);
     await this.ctx.storage.deleteAll();
-    this.s = { seats: [], opts: L.DEFAULTS, game: null, v: 0, deadline: 0 };
+    this.s = { seats: [], opts: L.DEFAULTS, game: null, v: 0, deadline: 0, rematch: [] };
   }
 
   async webSocketClose(ws) { try { ws.close(); } catch {} await this.commit(ws); }
