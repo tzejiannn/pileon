@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pile On</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="A word game where everyone builds on one shared pile. Play your tiles, rearrange the table, clear your hand first.">
+<meta name="theme-color" content="#d8402c">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23ffc93c'/><path d='M11 25V8h6a5 5 0 0 1 0 10h-6' fill='none' stroke='%232b1512' stroke-width='4.5'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700&family=Lilita+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="home">
+  <div class="scatter" aria-hidden="true"></div>
+  <form id="enter">
+    <h1>Pile On</h1>
+    <p>One shared pile of words. Add to it, take it apart, rebuild it. First to clear their hand wins.</p>
+    <label for="name">Your name</label>
+    <input id="name" maxlength="14" autocomplete="nickname" required>
+    <button class="go" id="create">Start a new table</button>
+    <div class="or" id="joinrow">
+      <label for="code">Or join with a code</label>
+      <div class="row"><input id="code" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCD"><button class="go alt" id="join">Join</button></div>
+    </div>
+  </form>
+</main>
+
+<main id="lobby" hidden>
+  <section>
+    <h2>Table <span id="lcode"></span></h2>
+    <button class="go" id="share">Invite friends</button>
+    <ul id="seats"></ul>
+    <div id="opts"></div>
+    <button class="go" id="start">Deal the tiles</button>
+    <p id="lnote"></p>
+    <details><summary>How to play</summary><div class="rules"></div></details>
+    <button class="link" id="leave">Leave table</button>
+  </section>
+</main>
+
+<main id="game" hidden>
+  <header>
+    <div id="players"></div>
+    <div id="clock"><i></i><b></b></div>
+  </header>
+  <div id="view"><div id="board"></div></div>
+  <div id="zoom"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Centre the pile">◎</button></div>
+  <footer>
+    <p id="status"></p>
+    <div id="tray" aria-label="Your tiles"></div>
+    <div class="row">
+      <button id="undo">Undo</button><button id="reset">Reset</button><button id="dir"></button><button id="powers">Powers</button><button id="more" aria-label="Rules and history">?</button>
+    </div>
+    <button class="go" id="done"></button>
+  </footer>
+</main>
+
+<dialog id="sheet"><div id="sheetbody"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>
