@@ -12,11 +12,15 @@ function setup() {
 const table = [[900, 5, 5], [901, 5, 6], [902, 5, 7]], mv = a => a.map(([id, r, c]) => ({ id, r, c }));
 const D = new Set(["cat", "cats", "so", "to", "act", "acts", "go", "dog"]);
 
-test("deal: 144 tiles, right hands, opening word", () => {
-  const G = L.newGame(["a", "b", "c"], { hand: 9 });
-  const ids = [...G.bag, ...Object.values(G.board), ...G.players.flatMap(p => p.rack)].map(t => t.id);
-  assert.equal(new Set(ids).size, 144); assert.equal(ids.length, 144);
-  assert.ok(G.players.every(p => p.rack.length === 9)); assert.equal(L.scan(G.board).words.length, 1);
+test("deal: tiles scale with player count, right hands, opening word", () => {
+  for (const [n, expected] of [[2, 64], [3, 84], [4, 104], [5, 124], [6, 144]]) {
+    const names = Array.from({ length: n }, (_, i) => "P" + i);
+    const G = L.newGame(names, { hand: 14 });
+    const ids = [...G.bag, ...Object.values(G.board), ...G.players.flatMap(p => p.rack)].map(t => t.id);
+    assert.equal(new Set(ids).size, expected); assert.equal(ids.length, expected);
+    assert.ok(G.players.every(p => p.rack.length === 14));
+    assert.equal(L.scan(G.board).words.length, 1);
+  }
 });
 test("extend a word", () => { const G = setup(); assert.deepEqual(L.play(G, mv([...table, [910, 5, 8]]), D), {}); assert.equal(G.players[0].rack.length, 3); assert.equal(G.turn, 1); });
 test("rearrange the table: CAT becomes ACTS", () => { const G = setup(); assert.deepEqual(L.play(G, mv([[901, 5, 5], [900, 5, 6], [902, 5, 7], [910, 5, 8]]), D), {}); });
@@ -35,8 +39,12 @@ test("rejects bad words, loose tiles, missing and forged tiles", () => {
 test("clearing your hand wins", () => { const G = setup(); G.players[0].rack = [T(910, "S")]; L.play(G, mv([...table, [910, 5, 8]]), D); assert.deepEqual(G.over.winners, [0]); });
 test("draws respect the hand limit", () => { const G = setup(); L.pass(G); assert.equal(G.players[0].rack.length, 5); L.pass(G, true); assert.equal(G.players[1].rack.length, 16); assert.equal(G.players[0].rack.length, 6);
   G.players[0].rack = Array.from({ length: 18 }, (_, i) => T(500 + i, "E")); L.pass(G, true); assert.equal(G.players[0].rack.length, 19); });
-test("steal keeps hand sizes and costs a token", () => { const G = setup(), n = G.players[1].rack.length;
-  assert.equal(L.power(G, { kind: "steal", target: 1, tile: 913 }).error, undefined);
-  assert.equal(G.players[0].rack.length, 4); assert.equal(G.players[1].rack.length, n); assert.ok(G.players[1].rack.some(t => t.id === 913)); assert.equal(G.players[0].tokens, 0);
-  assert.match(L.power(G, { kind: "time" }).error, /One power/); });
+test("toss swaps with bag, steal is removed, one power per turn", () => {
+  const G = setup(), bagSize = G.bag.length;
+  assert.match(L.power(G, { kind: "steal", target: 1, tile: 913 }).error, /Unknown power/);
+  assert.equal(L.power(G, { kind: "toss", tile: 913 }).error, undefined);
+  assert.equal(G.players[0].rack.length, 4); assert.equal(G.bag.length, bagSize);
+  assert.ok(G.bag.some(t => t.id === 913)); assert.equal(G.players[0].tokens, 0);
+  assert.match(L.power(G, { kind: "time" }).error, /One power/);
+});
 test("an abandoned game ends", () => { const G = setup(); for (let i = 0; i < 6; i++) L.pass(G, true); assert.equal(G.over.why, "stuck"); });

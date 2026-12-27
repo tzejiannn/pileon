@@ -2,6 +2,8 @@
 export const SIZE = 41;
 export const RULES = {
   minPlayers: 2, maxPlayers: 6,
+  baseTiles: 24,      // total tiles = min(144, baseTiles + tilesPerPlayer * players)
+  tilesPerPlayer: 20,
   handRoom: 5,        // hand limit = starting hand + this
   turnDraw: 1,        // tiles drawn at the start of every turn after the first round
   passDraw: 1,        // tiles drawn when you play nothing
@@ -10,15 +12,29 @@ export const RULES = {
   startTokens: 1, maxTokens: 3,
   extraMs: 20000,
 };
-export const CHOICES = { secs: [10, 20, 45, 90], hand: [9, 11, 14], steal: ["tile", "hand", "off"] };
-export const DEFAULTS = { secs: 20, hand: 14, steal: "tile" };
+export const CHOICES = { secs: [10, 20, 45, 90], hand: [9, 11, 14] };
+export const DEFAULTS = { secs: 20, hand: 14 };
 
 const COUNTS = { A:13,B:3,C:3,D:6,E:18,F:3,G:4,H:3,I:12,J:2,K:2,L:5,M:3,N:8,O:11,P:3,Q:2,R:9,S:6,T:9,U:6,V:3,W:3,X:2,Y:3,Z:2 };
+const FULL_BAG = Object.values(COUNTS).reduce((a, b) => a + b, 0);
 const OPENERS = ["TABLE","PLANT","STORE","RIVER","CRANE","HOUSE","TRAIN","LEMON","STONE","PIANO","TIGER","NOTES","RAISE","OCEAN","DANCE"];
 
 const shuffle = (a, rnd) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 export const key = (r, c) => r + "," + c;
 export const cap = G => G.opts.hand + RULES.handRoom;
+export const totalTiles = players => Math.min(FULL_BAG, RULES.baseTiles + RULES.tilesPerPlayer * players);
+
+function scaledCounts(total) {
+  if (total >= FULL_BAG) return COUNTS;
+  const rows = Object.entries(COUNTS).map(([l, c]) => {
+    const exact = (c * total) / FULL_BAG, floor = Math.floor(exact);
+    return { l, n: floor, rem: exact - floor };
+  });
+  const left = total - rows.reduce((s, r) => s + r.n, 0);
+  rows.sort((a, b) => b.rem - a.rem || a.l.localeCompare(b.l));
+  for (let i = 0; i < left; i++) rows[i].n++;
+  return Object.fromEntries(rows.map(r => [r.l, r.n]));
+}
 
 export function cleanOpts(o = {}) {
   const out = {};
@@ -29,7 +45,8 @@ export function cleanOpts(o = {}) {
 export function newGame(names, opts, rnd = Math.random) {
   opts = cleanOpts(opts);
   let id = 0;
-  const bag = shuffle(Object.entries(COUNTS).flatMap(([l, n]) => Array.from({ length: n }, () => ({ id: id++, l }))), rnd);
+  const counts = scaledCounts(totalTiles(names.length));
+  const bag = shuffle(Object.entries(counts).flatMap(([l, n]) => Array.from({ length: n }, () => ({ id: id++, l }))), rnd);
   // The table opens with a word, so going first is not a handicap.
   const word = OPENERS[Math.floor(rnd() * OPENERS.length)], mid = SIZE >> 1, board = {};
   [...word].forEach((l, i) => { board[key(mid, mid - 2 + i)] = bag.splice(bag.findIndex(t => t.l === l), 1)[0]; });
@@ -117,25 +134,14 @@ export function pass(G, timedOut = false) {
   next(G);
 }
 
-/** kind: "steal" | "toss" | "time". One power per turn. */
-export function power(G, { kind, target, tile } = {}, rnd = Math.random) {
+/** kind: "toss" | "time". One power per turn. */
+export function power(G, { kind, tile } = {}, rnd = Math.random) {
   const p = G.players[G.turn];
   if (G.over) return { error: "The game is over." };
   if (G.powerUsed) return { error: "One power per turn." };
   if (!p.tokens) return { error: `Play ${RULES.tokenAt} tiles in one turn to earn a power.` };
   const mine = p.rack.findIndex(t => t.id === tile);
-  if (kind === "steal") {
-    const o = G.players[target];
-    if (G.opts.steal === "off") return { error: "Steals are off in this game." };
-    if (!Number.isInteger(target) || !o || o === p) return { error: "Pick someone to steal from." };
-    if (G.opts.steal === "hand") { [p.rack, o.rack] = [o.rack, p.rack]; say(G, `${p.name} swapped hands with ${o.name}`); }
-    else {
-      if (mine < 0) return { error: "Pick a tile to give away." };
-      const j = Math.floor(rnd() * o.rack.length);
-      [p.rack[mine], o.rack[j]] = [o.rack[j], p.rack[mine]];
-      say(G, `${p.name} swapped a tile with ${o.name}`);
-    }
-  } else if (kind === "toss") {
+  if (kind === "toss") {
     if (mine < 0) return { error: "Pick a tile to toss." };
     if (!G.bag.length) return { error: "The bag is empty." };
     const j = Math.floor(rnd() * G.bag.length);

@@ -45,18 +45,21 @@
     <div id="players"></div>
     <div id="clock"><i></i><b></b></div>
   </header>
-  <div id="view"><div id="board"></div></div>
-  <div id="zoom"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Centre the pile">◎</button></div>
+  <div id="stage">
+    <div id="view"><div id="board"></div></div>
+    <div id="zoom"><button data-z="1" aria-label="Zoom in">+</button><button data-z="-1" aria-label="Zoom out">−</button><button data-z="0" aria-label="Centre the pile">◎</button></div>
+  </div>
   <footer>
-    <p id="status"></p>
+    <div id="bar"><p id="status"></p><div id="ctx"></div></div>
     <div id="tray" aria-label="Your tiles"></div>
     <div class="row">
-      <button id="undo">Undo</button><button id="reset">Reset</button><button id="dir"></button><button id="powers">Powers</button><button id="more" aria-label="Rules and history">?</button>
+      <button id="undo">Undo</button><button id="reset">Reset</button><button id="shuffle" aria-label="Shuffle your tiles">Shuffle</button><button id="powers" hidden>Powers</button><button id="more" aria-label="Rules and history">?</button>
     </div>
     <button class="go" id="done"></button>
   </footer>
 </main>
 
+<div id="ghost" class="t" hidden aria-hidden="true"></div>
 <dialog id="sheet"><div id="sheetbody"></div></dialog>
 <div id="toast" role="status"></div>
 <script src="app.js"></script>
